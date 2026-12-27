@@ -36,8 +36,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -636,11 +639,10 @@ public final class WorkspaceActivity extends Activity {
         android.net.Uri uri = data.getData();
         if (request == 7101) {
             runDb(() -> {
-                JSONObject settings = new JSONObject();
-                settings.put("profileName", preferences.getString("profile_name", ""));
-                settings.put("profileEmail", preferences.getString("profile_email", ""));
-                settings.put("currency", preferences.getString("currency", "USD"));
-                settings.put("darkMode", dark);
+                JSONObject settings = new JSONObject(BackupSettingsPolicy.exportSettings(
+                        preferences.getString("profile_name", ""),
+                        preferences.getString("profile_email", ""),
+                        preferences.getString("currency", "USD"), dark));
                 JSONObject backup = database.exportJson(settings);
                 try (java.io.OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
                     if (output == null) throw new IllegalStateException("Could not open the backup destination.");
@@ -666,10 +668,18 @@ public final class WorkspaceActivity extends Activity {
                             }
                         }
                         JSONObject restored = database.restoreJson(new JSONObject(text.toString()));
-                        preferences.edit().putString("profile_name", restored.optString("profileName", ""))
-                                .putString("profile_email", restored.optString("profileEmail", ""))
-                                .putString("currency", restored.optString("currency", "USD"))
-                                .putBoolean("dark_mode", restored.optBoolean("darkMode", false))
+                        Map<String, Object> backupSettings = new HashMap<>();
+                        Iterator<String> keys = restored.keys();
+                        while (keys.hasNext()) {
+                            String key = keys.next();
+                            backupSettings.put(key, restored.opt(key));
+                        }
+                        Map<String, Object> safeSettings =
+                                BackupSettingsPolicy.restoreSettings(backupSettings);
+                        preferences.edit().putString("profile_name", (String) safeSettings.get("profileName"))
+                                .putString("profile_email", (String) safeSettings.get("profileEmail"))
+                                .putString("currency", (String) safeSettings.get("currency"))
+                                .putBoolean("dark_mode", (Boolean) safeSettings.get("darkMode"))
                                 .apply();
                         return true;
                     }, ignored -> {

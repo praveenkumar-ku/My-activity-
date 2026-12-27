@@ -27,9 +27,14 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android 35 SDK packages
         run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Verify Gradle dependency graph
+        run: ./android/gradlew -p android :app:dependencies --configuration debugRuntimeClasspath --console=plain
 
       - name: Build debug APK and run Gradle tests
         run: ./android/gradlew -p android clean test assembleDebug
@@ -41,8 +46,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/life-manager-tests"
           javac -d "$RUNNER_TEMP/life-manager-tests" \
+            android/app/src/main/java/app/lifemanager/BackupSettingsPolicy.java \
             android/app/src/main/java/app/lifemanager/RecordRules.java \
+            android/app/src/test/java/app/lifemanager/BackupSettingsPolicyTest.java \
             android/app/src/test/java/app/lifemanager/RecordRulesTest.java
+          java -cp "$RUNNER_TEMP/life-manager-tests" app.lifemanager.BackupSettingsPolicyTest
           java -cp "$RUNNER_TEMP/life-manager-tests" app.lifemanager.RecordRulesTest
 
       - name: Upload debug APK
