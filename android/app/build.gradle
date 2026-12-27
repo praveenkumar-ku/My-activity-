@@ -1,0 +1,16 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "app.lifemanager"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "app.lifemanager"
+        minSdk 26
+        targetSdk 30
+        versionCode 1
+        versionName "1.0"
+    }
+}
