@@ -32,6 +32,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.List;
 
 public final class MainActivity extends Activity {
     private static final int BLUE = Color.rgb(53, 99, 233);
@@ -51,7 +52,12 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(Color.WHITE);
         preferences = getSharedPreferences("life-manager", MODE_PRIVATE);
-        token = preferences.getString("token", null);
+        try {
+            token = SecureTokenStore.load(preferences);
+        } catch (Exception e) {
+            token = null;
+            Toast.makeText(this, "Saved cloud session could not be unlocked. Sign in again.", Toast.LENGTH_LONG).show();
+        }
         if (token == null) {
             showAuth();
         } else {
@@ -88,6 +94,9 @@ public final class MainActivity extends Activity {
         page.addView(submit);
         Button switchMode = button(registering ? "Already have an account? Sign in" : "Create an account", false);
         page.addView(switchMode);
+        Button offline = button("Continue offline", false);
+        page.addView(offline);
+        offline.setOnClickListener(v -> startActivity(new android.content.Intent(this, WorkspaceActivity.class)));
 
         submit.setOnClickListener(v -> {
             String baseUrl;
@@ -121,8 +130,15 @@ public final class MainActivity extends Activity {
                     toast("The server returned no access token.");
                     return;
                 }
-                preferences.edit().putString("server", baseUrl).putString("token", accessToken).apply();
-                token = accessToken;
+                try {
+                    SecureTokenStore.save(preferences, accessToken);
+                    preferences.edit().putString("server", baseUrl).apply();
+                    token = accessToken;
+                } catch (Exception e) {
+                    submit.setEnabled(true);
+                    toast("Could not securely save the cloud session.");
+                    return;
+                }
                 showDashboard();
             }, error -> {
                 submit.setEnabled(true);
@@ -144,11 +160,15 @@ public final class MainActivity extends Activity {
         top.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         label(heading, "LIFE MANAGER", 12, BLUE, true);
         label(heading, "Savings", 30, INK, true).setPadding(0, 4, 0, 0);
+        Button workspace = button("Full app", false);
+        setWrapContent(workspace);
+        top.addView(workspace);
+        workspace.setOnClickListener(v -> startActivity(new android.content.Intent(this, WorkspaceActivity.class)));
         Button logout = button("Log out", false);
         setWrapContent(logout);
         top.addView(logout);
         logout.setOnClickListener(v -> {
-            preferences.edit().remove("token").apply();
+            SecureTokenStore.clear(preferences);
             token = null;
             showAuth();
         });
@@ -295,7 +315,7 @@ public final class MainActivity extends Activity {
                     if (!isFinishing()) {
                         if (e instanceof ApiClient.ApiException && ((ApiClient.ApiException) e).status == 401
                                 && token != null) {
-                            preferences.edit().remove("token").apply();
+                            SecureTokenStore.clear(preferences);
                             token = null;
                             showAuth();
                             toast("Your session expired. Sign in again.");
@@ -310,6 +330,22 @@ public final class MainActivity extends Activity {
 
     private ApiClient api() {
         return new ApiClient(preferences.getString("server", "http://10.0.2.2:8080"));
+    }
+
+    static void scheduleReminder(android.content.Context context, LocalDatabase.Entry entry) {
+        if (entry.reminderAt <= System.currentTimeMillis()) return;
+        android.app.AlarmManager alarms = (android.app.AlarmManager) context.getSystemService(
+                android.content.Context.ALARM_SERVICE);
+        if (alarms == null) return;
+        android.content.Intent intent = new android.content.Intent(context, ReminderReceiver.class)
+                .setAction("app.lifemanager.REMINDER." + entry.id)
+                .putExtra("id", (int) entry.id)
+                .putExtra(ReminderReceiver.EXTRA_TITLE, entry.title)
+                .putExtra(ReminderReceiver.EXTRA_DETAILS, entry.details);
+        android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(
+                context, (int) entry.id, intent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        alarms.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, entry.reminderAt, pending);
     }
 
     private String validBaseUrl(String value) {
